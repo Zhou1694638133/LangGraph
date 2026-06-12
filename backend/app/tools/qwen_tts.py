@@ -1,7 +1,5 @@
 """
-Qwen-TTS工具 - 阿里云百炼千问语音合成服务
-包含声音设计和声音复刻功能（一步式生成音频）
-https://bailian.console.aliyun.com/cn-beijing/?tab=api#/api/?type=model&url=2975034
+TTS tools - Doubao relay by default, with legacy Qwen compatibility.
 """
 import json
 import logging
@@ -9,6 +7,7 @@ import os
 import requests
 import uuid
 import base64
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -27,6 +26,25 @@ if ENV_PATH.exists():
 # 从环境变量获取配置
 DASHSCOPE_API_KEY = os.getenv("DASHSCOPE_API_KEY", "").strip()
 DASHSCOPE_BASE_URL = os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com").strip()
+TTS_PROVIDER = os.getenv("TTS_PROVIDER", "qwen").strip().lower()
+DOUBAO_TTS_API_KEY = os.getenv("DOUBAO_TTS_API_KEY", os.getenv("OPENAI_API_KEY", "")).strip()
+DOUBAO_TTS_BASE_URL = os.getenv("DOUBAO_TTS_BASE_URL", "https://api.lk888.ai").strip()
+DOUBAO_TTS_MODEL = os.getenv("DOUBAO_TTS_MODEL", "doubao-tts-2.0").strip()
+DOUBAO_TTS_SPEAKER = os.getenv("DOUBAO_TTS_SPEAKER", "zh_female_vv_uranus_bigtts").strip()
+DOUBAO_TTS_RESPONSE_FORMAT = os.getenv("DOUBAO_TTS_RESPONSE_FORMAT", "mp3").strip()
+DOUBAO_TTS_SPEECH_RATE = os.getenv("DOUBAO_TTS_SPEECH_RATE", "0").strip()
+DOUBAO_TTS_EMOTION = os.getenv("DOUBAO_TTS_EMOTION", "auto").strip()
+DOUBAO_TTS_EMOTION_SCALE = os.getenv("DOUBAO_TTS_EMOTION_SCALE", "4").strip()
+DOUBAO_TTS_PATHS = os.getenv(
+    "DOUBAO_TTS_PATHS",
+    "/v1/media/generate"
+).strip()
+DOUBAO_TTS_RESULT_PATHS = os.getenv(
+    "DOUBAO_TTS_RESULT_PATHS",
+    "/v1/media/status?task_id={task_id}"
+).strip()
+DOUBAO_TTS_POLL_SECONDS = int(os.getenv("DOUBAO_TTS_POLL_SECONDS", "90").strip() or "90")
+DOUBAO_TTS_POLL_INTERVAL = float(os.getenv("DOUBAO_TTS_POLL_INTERVAL", "3").strip() or "3")
 
 # 音频存储目录
 STORAGE_DIR = BASE_DIR / "storage"
@@ -93,6 +111,304 @@ def save_audio_from_base64(base64_audio: str, text: str = "", prefix: str = "qwe
         raise
 
 
+def save_audio_bytes(audio_data: bytes, text: str = "", prefix: str = "doubao_tts", ext: str = ".wav") -> str:
+    if not ext.startswith("."):
+        ext = f".{ext}"
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    unique_id = str(uuid.uuid4())[:8]
+    safe_text = "".join(c if c.isalnum() or c in (" ", "-", "_") else "" for c in text[:30])
+    safe_text = safe_text.replace(" ", "_")
+
+    filename = f"{prefix}_{timestamp}_{unique_id}"
+    if safe_text:
+        filename += f"_{safe_text}"
+    filename += ext
+
+    file_path = AUDIOS_DIR / filename
+    with open(file_path, "wb") as f:
+        f.write(audio_data)
+
+    http_path = f"/storage/audios/{filename}"
+    logger.info(f"Audio saved: {file_path}")
+    return http_path
+
+
+def _doubao_tts_payload(text: str, speaker: str) -> dict:
+    return {
+        "model": DOUBAO_TTS_MODEL,
+        "prompt": text,
+        "params": {
+            "speaker": speaker,
+            "speech_rate": DOUBAO_TTS_SPEECH_RATE,
+            "emotion": DOUBAO_TTS_EMOTION,
+            "emotion_scale": DOUBAO_TTS_EMOTION_SCALE,
+            "format": DOUBAO_TTS_RESPONSE_FORMAT,
+        },
+    }
+
+
+def _extract_audio_from_json(data: dict) -> tuple[Optional[str], Optional[str]]:
+    output = data.get("output") if isinstance(data, dict) else None
+    if isinstance(output, dict):
+        audio = output.get("audio")
+        if isinstance(audio, dict):
+            if audio.get("url"):
+                return "url", audio["url"]
+            if audio.get("data"):
+                return "base64", audio["data"]
+        if output.get("url"):
+            return "url", output["url"]
+        if output.get("data"):
+            return "base64", output["data"]
+
+    data_items = data.get("data") if isinstance(data, dict) else None
+    if isinstance(data_items, dict):
+        for key in ("url", "audio_url", "result_url", "file_url", "media_url"):
+            value = data_items.get(key)
+            if isinstance(value, str) and value:
+                return "url", value
+        for key in ("b64_json", "audio_base64", "data", "base64"):
+            value = data_items.get(key)
+            if isinstance(value, str) and value:
+                return "base64", value
+
+    if isinstance(data_items, list) and data_items:
+        first = data_items[0] or {}
+        if first.get("url"):
+            return "url", first["url"]
+        if first.get("b64_json"):
+            return "base64", first["b64_json"]
+        if first.get("data"):
+            return "base64", first["data"]
+
+    files = data.get("files") if isinstance(data, dict) else None
+    if isinstance(files, list) and files:
+        first = files[0] or {}
+        for key in ("url", "result_url", "file_url", "media_url"):
+            value = first.get(key)
+            if isinstance(value, str) and value:
+                return "url", value
+
+    for key in ("audio", "audio_url", "url", "result_url", "file_url", "media_url", "result"):
+        value = data.get(key) if isinstance(data, dict) else None
+        if isinstance(value, str) and value:
+            return "url", value
+    for key in ("audio_base64", "b64_json", "base64"):
+        value = data.get(key) if isinstance(data, dict) else None
+        if isinstance(value, str) and value:
+            return "base64", value
+
+    return None, None
+
+
+def _find_task_id(data: dict) -> Optional[str]:
+    if not isinstance(data, dict):
+        return None
+
+    data_obj = data.get("data")
+    if isinstance(data_obj, dict):
+        task_id = data_obj.get("task_id") or data_obj.get("id")
+        if task_id:
+            return str(task_id)
+
+        task_ids = data_obj.get("任务ids") or data_obj.get("task_ids")
+        if isinstance(task_ids, list) and task_ids:
+            return str(task_ids[0])
+
+    task_id = data.get("task_id") or data.get("id")
+    if task_id:
+        return str(task_id)
+
+    return None
+
+
+def _recursive_find_audio(value) -> tuple[Optional[str], Optional[str]]:
+    if isinstance(value, str):
+        if value.startswith("data:audio/") and ";base64," in value:
+            return "base64", value.split(";base64,", 1)[1]
+        if value.startswith("http://") or value.startswith("https://"):
+            lowered = value.lower()
+            if any(token in lowered for token in (".mp3", ".wav", ".m4a", ".ogg", "audio", "tts", "media")):
+                return "url", value
+        return None, None
+
+    if isinstance(value, list):
+        for item in value:
+            result_type, result_value = _recursive_find_audio(item)
+            if result_value:
+                return result_type, result_value
+        return None, None
+
+    if isinstance(value, dict):
+        preferred_keys = (
+            "audio_url", "audio", "url", "result_url", "file_url", "media_url", "download_url",
+            "result", "output", "data", "files", "works", "作品"
+        )
+        for key in preferred_keys:
+            if key in value:
+                result_type, result_value = _recursive_find_audio(value[key])
+                if result_value:
+                    return result_type, result_value
+
+        for item in value.values():
+            result_type, result_value = _recursive_find_audio(item)
+            if result_value:
+                return result_type, result_value
+
+    return None, None
+
+
+def _audio_result_to_local_path(audio_type: str, audio_value: str, text: str) -> str:
+    if audio_type == "url":
+        audio_response = requests.get(audio_value, timeout=60)
+        audio_response.raise_for_status()
+        lowered = audio_value.lower()
+        if ".mp3" in lowered:
+            ext = ".mp3"
+        elif ".m4a" in lowered:
+            ext = ".m4a"
+        elif ".ogg" in lowered:
+            ext = ".ogg"
+        else:
+            ext = ".wav"
+        return save_audio_bytes(audio_response.content, text, "doubao_tts", ext)
+
+    return save_audio_from_base64(audio_value, text, "doubao_tts")
+
+
+def _poll_doubao_tts_result(task_id: str, headers: dict, text: str) -> tuple[Optional[str], list[str]]:
+    errors = []
+    deadline = time.time() + DOUBAO_TTS_POLL_SECONDS
+    paths = [p.strip() for p in DOUBAO_TTS_RESULT_PATHS.split(",") if p.strip()]
+
+    while time.time() < deadline:
+        for path in paths:
+            url = f"{DOUBAO_TTS_BASE_URL.rstrip('/')}/{path.format(task_id=task_id).lstrip('/')}"
+            try:
+                response = requests.get(url, headers=headers, timeout=30)
+            except requests.RequestException as e:
+                errors.append(f"url={url}, request error={type(e).__name__}: {e}")
+                continue
+
+            if response.status_code == 404:
+                errors.append(f"url={url}, status=404")
+                continue
+
+            if response.status_code != 200:
+                errors.append(f"url={url}, status={response.status_code}, body={response.text[:300]}")
+                continue
+
+            try:
+                data = response.json()
+            except ValueError:
+                content_type = response.headers.get("content-type", "").lower()
+                if content_type.startswith("audio/"):
+                    ext = ".mp3" if "mpeg" in content_type or "mp3" in content_type else ".wav"
+                    return save_audio_bytes(response.content, text, "doubao_tts", ext), errors
+                errors.append(f"url={url}, status=200, non-json body={response.text[:240]}")
+                continue
+
+            audio_type, audio_value = _extract_audio_from_json(data)
+            if not audio_value:
+                audio_type, audio_value = _recursive_find_audio(data)
+
+            if audio_value:
+                return _audio_result_to_local_path(audio_type or "url", audio_value, text), errors
+
+            status_text = json.dumps(data, ensure_ascii=False)[:300]
+            logger.info(f"Doubao TTS task pending: task_id={task_id}, response={status_text}")
+
+        time.sleep(DOUBAO_TTS_POLL_INTERVAL)
+
+    return None, errors
+
+
+def synthesize_doubao_tts(text: str, speaker: Optional[str] = None, purpose: str = "voice_design") -> str:
+    if not DOUBAO_TTS_API_KEY:
+        return "Error: 未配置 DOUBAO_TTS_API_KEY 或 OPENAI_API_KEY（请在 backend/.env 设置）"
+
+    selected_speaker = (speaker or DOUBAO_TTS_SPEAKER).strip() or "zh_female_vv_uranus_bigtts"
+    headers = {
+        "Authorization": f"Bearer {DOUBAO_TTS_API_KEY}",
+        "Content-Type": "application/json",
+        "Accept": "application/json, audio/*",
+    }
+    payload = _doubao_tts_payload(text, selected_speaker)
+    errors = []
+
+    for path in [p.strip() for p in DOUBAO_TTS_PATHS.split(",") if p.strip()]:
+        url = f"{DOUBAO_TTS_BASE_URL.rstrip('/')}/{path.lstrip('/')}"
+        logger.info(f"Calling Doubao TTS API: url={url}, model={DOUBAO_TTS_MODEL}, speaker={selected_speaker}")
+
+        try:
+            response = requests.post(url, json=payload, headers=headers, timeout=120)
+        except requests.RequestException as e:
+            errors.append(f"url={url}, request error={type(e).__name__}: {e}")
+            continue
+
+        content_type = response.headers.get("content-type", "").lower()
+        if response.status_code == 200 and content_type.startswith("audio/"):
+            ext = ".mp3" if "mpeg" in content_type or "mp3" in content_type else ".wav"
+            local_path = save_audio_bytes(response.content, text, "doubao_tts", ext)
+            result = {
+                "audio_url": local_path,
+                "local_path": local_path,
+                "text": text,
+                "speaker": selected_speaker,
+                "provider": "doubao-tts",
+                "message": "豆包 TTS 语音已生成",
+            }
+            return json.dumps(result, ensure_ascii=False)
+
+        if response.status_code == 200:
+            try:
+                data = response.json()
+            except ValueError:
+                errors.append(f"url={url}, status=200, non-json body={response.text[:240]}")
+                continue
+
+            audio_type, audio_value = _extract_audio_from_json(data)
+            if audio_type == "url":
+                local_path = _audio_result_to_local_path(audio_type, audio_value, text)
+            elif audio_type == "base64":
+                local_path = _audio_result_to_local_path(audio_type, audio_value, text)
+            else:
+                task_id = _find_task_id(data)
+                if task_id:
+                    logger.info(f"Doubao TTS task created: task_id={task_id}; polling result.")
+                    local_path, poll_errors = _poll_doubao_tts_result(task_id, headers, text)
+                    errors.extend(poll_errors)
+                    if not local_path:
+                        errors.append(
+                            f"url={url}, task_id={task_id}, no audio result after {DOUBAO_TTS_POLL_SECONDS}s"
+                        )
+                        continue
+                else:
+                    audio_type, audio_value = _recursive_find_audio(data)
+                    if audio_value:
+                        local_path = _audio_result_to_local_path(audio_type or "url", audio_value, text)
+                    else:
+                        errors.append(f"url={url}, status=200, no audio in response={json.dumps(data, ensure_ascii=False)[:500]}")
+                        continue
+
+            result = {
+                "audio_url": local_path,
+                "local_path": local_path,
+                "text": text,
+                "speaker": selected_speaker,
+                "provider": "doubao-tts",
+                "request_id": data.get("request_id", ""),
+                "task_id": _find_task_id(data) or "",
+                "message": "豆包 TTS 语音已生成",
+            }
+            return json.dumps(result, ensure_ascii=False)
+
+        errors.append(f"url={url}, status={response.status_code}, body={response.text[:500]}")
+
+    return f"Error: 豆包 TTS 调用失败: {' | '.join(errors)}"
+
+
 def prepare_audio_input(audio_path: str) -> str:
     """
     准备音频输入，将本地文件转换为Base64 Data URI
@@ -141,14 +457,14 @@ class VoiceDesignInput(BaseModel):
     language: str = Field(default="zh", description="语言代码，zh/en/de/it/pt/es/ja/ko/fr/ru，默认zh")
 
 
-@tool("qwen_voice_design", args_schema=VoiceDesignInput)
+@tool("doubao_voice_design", args_schema=VoiceDesignInput)
 def qwen_voice_design_tool(
     voice_description: str,
     text: str,
     language: str = "zh"
 ) -> str:
     """
-    Qwen-TTS声音设计工具 - 通过文本描述音色特征，生成定制化语音
+    豆包 TTS 音色设计工具 - 根据文本内容和预设 speaker 生成试听语音
     
     输入音色描述（如"活泼的年轻女声，语速较快"）和要合成的文本，直接生成音频。
     
@@ -157,7 +473,7 @@ def qwen_voice_design_tool(
     **工作流**：
     1. 使用此工具生成音色样本（传入测试文本，如"大家好，欢迎来到节目"）
     2. 展示音频样本，等待用户确认是否满意
-    3. 用户确认后，使用返回的 audio_url 作为 reference_audio，调用 qwen_voice_cloning 批量合成所有片段
+    3. 用户确认后，使用返回的 audio_url 作为 reference_audio，调用 doubao_voice_synthesis 批量合成所有片段
     
     Args:
         voice_description: 音色描述文本（描述性别、年龄、音调、语速、情感等）
@@ -165,9 +481,12 @@ def qwen_voice_design_tool(
         language: 语言代码（zh/en/de/it/pt/es/ja/ko/fr/ru）
     
     Returns:
-        包含audio_url等信息的JSON字符串，audio_url可作为后续qwen_voice_cloning的reference_audio
+        包含 audio_url 等信息的 JSON 字符串，audio_url 可作为后续 doubao_voice_synthesis 的 reference_audio
     """
     try:
+        if TTS_PROVIDER == "doubao":
+            return synthesize_doubao_tts(text=text, speaker=DOUBAO_TTS_SPEAKER, purpose="voice_design")
+
         if not DASHSCOPE_API_KEY:
             return "Error: 未配置 DASHSCOPE_API_KEY（请在 backend/.env 设置）"
         
@@ -249,14 +568,14 @@ class VoiceCloningInput(BaseModel):
     language: str = Field(default="zh", description="语言代码，zh/en/de/it/pt/es/ja/ko/fr/ru，默认zh")
 
 
-@tool("qwen_voice_cloning", args_schema=VoiceCloningInput)
+@tool("doubao_voice_synthesis", args_schema=VoiceCloningInput)
 def qwen_voice_cloning_tool(
     reference_audio: str,
     text: str,
     language: str = "zh"
 ) -> str:
     """
-    Qwen-TTS声音复刻工具 - 基于参考音频复刻音色并合成语音
+    豆包 TTS 语音合成工具 - 使用预设 speaker 合成语音
     
     输入一段参考音频和要合成的文本，生成具有相同音色的语音。
     
@@ -264,14 +583,14 @@ def qwen_voice_cloning_tool(
     
     场景1 - 生成音色样本（用于试听确认）：
     - 如果用户上传了参考音频，使用此工具生成测试样本
-    - 示例：qwen_voice_cloning(reference_audio="/storage/audios/user_upload.mp3", text="测试文本")
+    - 示例：doubao_voice_synthesis(reference_audio="/storage/audios/user_upload.mp3", text="测试文本")
     
     场景2 - 批量合成（保持音色一致）：
     - 用户确认音色样本后，使用相同的 reference_audio 批量合成所有片段
     - reference_audio 来源：
       * 用户上传的音频
-      * qwen_voice_design 生成的音频样本（从返回结果的 audio_url 获取）
-    - 示例：qwen_voice_cloning(reference_audio=样本audio_url, text="每段对话")
+      * doubao_voice_design 生成的音频样本（从返回结果的 audio_url 获取）
+    - 示例：doubao_voice_synthesis(reference_audio=样本audio_url, text="每段对话")
     
     **重要**：同一角色的所有对话都使用相同的 reference_audio，确保音色一致
     
@@ -284,6 +603,9 @@ def qwen_voice_cloning_tool(
         包含audio_url等信息的JSON字符串
     """
     try:
+        if TTS_PROVIDER == "doubao":
+            return synthesize_doubao_tts(text=text, speaker=DOUBAO_TTS_SPEAKER, purpose="voice_cloning")
+
         if not DASHSCOPE_API_KEY:
             return "Error: 未配置 DASHSCOPE_API_KEY（请在 backend/.env 设置）"
         

@@ -1,96 +1,97 @@
-# 完整流程示例
+﻿# 瀹屾暣娴佺▼绀轰緥
 
-## 示例一：多人对话播客
-
-```
-用户：生成一个5分钟的AI主题播客，主持人和嘉宾对话
-
-Agent 第1步 - 脚本创作：
-生成完整对话脚本（主持人 + 嘉宾，约1200字）
-→ 输出脚本，询问："脚本是否满意？"
-→ 等待用户确认
-
-用户：可以，就这个
-
-Agent 第2步 - 音色设计：
-调用 qwen_voice_design(voice_description="温柔知性的女主持人", text="大家好，欢迎来到今天的节目")
-→ 获得 audio_url_host（主持人音色样本）
-调用 qwen_voice_design(voice_description="沉稳睿智的男嘉宾", text="很高兴能来到这里")
-→ 获得 audio_url_guest（嘉宾音色样本）
-→ 展示两个音色样本，询问："请试听音色样本，是否满意？"
-
-用户：主持人音色可以，嘉宾声音再沉稳一点
-
-Agent：重新调用 qwen_voice_design 调整嘉宾音色描述，生成新样本
-→ 再次询问确认
-
-用户：好的，可以了
-
-Agent 第3步 - 批量合成：
-主持人所有对话 → 逐句调用 qwen_voice_cloning(reference_audio=audio_url_host, text=每句话)
-嘉宾所有对话 → 逐句调用 qwen_voice_cloning(reference_audio=audio_url_guest, text=每句话)
-
-Agent 第4步 - BGM选择：
-调用 select_background_music(scene_description="科技感、轻松的播客背景音乐")
-
-Agent 第5步 - 音频拼接：
-调用 concatenate_audio(audio_paths=[...所有片段路径...], crossfade_duration=200, silence_duration=1200)
-
-Agent 第6步 - 混音输出：
-调用 mix_audio_with_bgm(voice_audio=拼接后路径, bgm_audio=BGM路径, bgm_volume=-26, intro_duration=4, normalize=True)
-→ 完成！输出最终音频文件
-```
-
----
-
-## 示例二：独白播客
+## 绀轰緥涓€锛氬浜哄璇濇挱瀹?
 
 ```
-用户：帮我做一个3分钟的产品介绍独白音频，普通话女声，偏商务风
+鐢ㄦ埛锛氱敓鎴愪竴涓?鍒嗛挓鐨凙I涓婚鎾锛屼富鎸佷汉鍜屽槈瀹惧璇?
 
-Agent 第1步 - 脚本创作：
-生成独白脚本（约700字，商务介绍风格）
-→ 输出脚本，等待确认
+Agent 绗?姝?- 鑴氭湰鍒涗綔锛?
+鐢熸垚瀹屾暣瀵硅瘽鑴氭湰锛堜富鎸佷汉 + 鍢夊锛岀害1200瀛楋級
+鈫?杈撳嚭鑴氭湰锛岃闂細"鑴氭湰鏄惁婊℃剰锛?
+鈫?绛夊緟鐢ㄦ埛纭
 
-用户：脚本OK，稍微加一点亲切感
+鐢ㄦ埛锛氬彲浠ワ紝灏辫繖涓?
 
-Agent：调整脚本语气
-→ 再次输出修改版脚本
+Agent 绗?姝?- 闊宠壊璁捐锛?
+璋冪敤 doubao_voice_design(voice_description="娓╂煍鐭ユ€х殑濂充富鎸佷汉", text="澶у濂斤紝娆㈣繋鏉ュ埌浠婂ぉ鐨勮妭鐩?)
+鈫?鑾峰緱 audio_url_host锛堜富鎸佷汉闊宠壊鏍锋湰锛?
+璋冪敤 doubao_voice_design(voice_description="娌夌ǔ鐫挎櫤鐨勭敺鍢夊", text="寰堥珮鍏磋兘鏉ュ埌杩欓噷")
+鈫?鑾峰緱 audio_url_guest锛堝槈瀹鹃煶鑹叉牱鏈級
+鈫?灞曠ず涓や釜闊宠壊鏍锋湰锛岃闂細"璇疯瘯鍚煶鑹叉牱鏈紝鏄惁婊℃剰锛?
 
-用户：可以了
+鐢ㄦ埛锛氫富鎸佷汉闊宠壊鍙互锛屽槈瀹惧０闊冲啀娌夌ǔ涓€鐐?
 
-Agent 第2步 - 音色设计：
-调用 qwen_voice_design(voice_description="标准普通话，商务亲切的女声", text="大家好，今天很高兴和大家介绍...")
-→ 生成音色样本，询问确认
+Agent锛氶噸鏂拌皟鐢?doubao_voice_design 璋冩暣鍢夊闊宠壊鎻忚堪锛岀敓鎴愭柊鏍锋湰
+鈫?鍐嶆璇㈤棶纭
 
-用户：好的，就这个
+鐢ㄦ埛锛氬ソ鐨勶紝鍙互浜?
 
-Agent 第3步 - 批量合成：
-按段落逐段调用 qwen_voice_cloning(reference_audio=audio_url, text=每段文本)
+Agent 绗?姝?- 鎵归噺鍚堟垚锛?
+涓绘寔浜烘墍鏈夊璇?鈫?閫愬彞璋冪敤 doubao_voice_synthesis(reference_audio=audio_url_host, text=姣忓彞璇?
+鍢夊鎵€鏈夊璇?鈫?閫愬彞璋冪敤 doubao_voice_synthesis(reference_audio=audio_url_guest, text=姣忓彞璇?
 
-Agent 第4步 - BGM（可询问用户）：
-"是否需要添加背景音乐？"
+Agent 绗?姝?- BGM閫夋嫨锛?
+璋冪敤 select_background_music(scene_description="绉戞妧鎰熴€佽交鏉剧殑鎾鑳屾櫙闊充箰")
 
-用户：不需要了
+Agent 绗?姝?- 闊抽鎷兼帴锛?
+璋冪敤 concatenate_audio(audio_paths=[...鎵€鏈夌墖娈佃矾寰?..], crossfade_duration=200, silence_duration=1200)
 
-Agent 第5步 - 音频拼接：
-调用 concatenate_audio（仅人声片段，silence_duration=800ms）
-→ 完成！输出最终音频
+Agent 绗?姝?- 娣烽煶杈撳嚭锛?
+璋冪敤 mix_audio_with_bgm(voice_audio=鎷兼帴鍚庤矾寰? bgm_audio=BGM璺緞, bgm_volume=-26, intro_duration=4, normalize=True)
+鈫?瀹屾垚锛佽緭鍑烘渶缁堥煶棰戞枃浠?
 ```
 
 ---
 
-## 示例三：用户提供参考音频（声音克隆）
+## 绀轰緥浜岋細鐙櫧鎾
 
 ```
-用户：我上传了一段我自己的声音，帮我用这个声音生成一段语音教程
+鐢ㄦ埛锛氬府鎴戝仛涓€涓?鍒嗛挓鐨勪骇鍝佷粙缁嶇嫭鐧介煶棰戯紝鏅€氳瘽濂冲０锛屽亸鍟嗗姟椋?
 
-Agent 第2步 - 音色来源：
-检测到用户上传了参考音频 → 使用 qwen_voice_cloning 克隆
-调用 qwen_voice_cloning(reference_audio=用户上传路径, text="测试一下，这是克隆的声音效果")
-→ 生成克隆样本，询问："克隆效果是否符合您的预期？"
+Agent 绗?姝?- 鑴氭湰鍒涗綔锛?
+鐢熸垚鐙櫧鑴氭湰锛堢害700瀛楋紝鍟嗗姟浠嬬粛椋庢牸锛?
+鈫?杈撳嚭鑴氭湰锛岀瓑寰呯‘璁?
 
-用户：很接近，继续
+鐢ㄦ埛锛氳剼鏈琌K锛岀◢寰姞涓€鐐逛翰鍒囨劅
 
-（后续步骤同独白播客流程）
+Agent锛氳皟鏁磋剼鏈姘?
+鈫?鍐嶆杈撳嚭淇敼鐗堣剼鏈?
+
+鐢ㄦ埛锛氬彲浠ヤ簡
+
+Agent 绗?姝?- 闊宠壊璁捐锛?
+璋冪敤 doubao_voice_design(voice_description="鏍囧噯鏅€氳瘽锛屽晢鍔′翰鍒囩殑濂冲０", text="澶у濂斤紝浠婂ぉ寰堥珮鍏村拰澶у浠嬬粛...")
+鈫?鐢熸垚闊宠壊鏍锋湰锛岃闂‘璁?
+
+鐢ㄦ埛锛氬ソ鐨勶紝灏辫繖涓?
+
+Agent 绗?姝?- 鎵归噺鍚堟垚锛?
+鎸夋钀介€愭璋冪敤 doubao_voice_synthesis(reference_audio=audio_url, text=姣忔鏂囨湰)
+
+Agent 绗?姝?- BGM锛堝彲璇㈤棶鐢ㄦ埛锛夛細
+"鏄惁闇€瑕佹坊鍔犺儗鏅煶涔愶紵"
+
+鐢ㄦ埛锛氫笉闇€瑕佷簡
+
+Agent 绗?姝?- 闊抽鎷兼帴锛?
+璋冪敤 concatenate_audio锛堜粎浜哄０鐗囨锛宻ilence_duration=800ms锛?
+鈫?瀹屾垚锛佽緭鍑烘渶缁堥煶棰?
 ```
+
+---
+
+## 绀轰緥涓夛細鐢ㄦ埛鎻愪緵鍙傝€冮煶棰戯紙澹伴煶鍏嬮殕锛?
+
+```
+鐢ㄦ埛锛氭垜涓婁紶浜嗕竴娈垫垜鑷繁鐨勫０闊筹紝甯垜鐢ㄨ繖涓０闊崇敓鎴愪竴娈佃闊虫暀绋?
+
+Agent 绗?姝?- 闊宠壊鏉ユ簮锛?
+妫€娴嬪埌鐢ㄦ埛涓婁紶浜嗗弬鑰冮煶棰?鈫?浣跨敤 doubao_voice_synthesis 鍏嬮殕
+璋冪敤 doubao_voice_synthesis(reference_audio=鐢ㄦ埛涓婁紶璺緞, text="娴嬭瘯涓€涓嬶紝杩欐槸鍏嬮殕鐨勫０闊虫晥鏋?)
+鈫?鐢熸垚鍏嬮殕鏍锋湰锛岃闂細"鍏嬮殕鏁堟灉鏄惁绗﹀悎鎮ㄧ殑棰勬湡锛?
+
+鐢ㄦ埛锛氬緢鎺ヨ繎锛岀户缁?
+
+锛堝悗缁楠ゅ悓鐙櫧鎾娴佺▼锛?
+```
+

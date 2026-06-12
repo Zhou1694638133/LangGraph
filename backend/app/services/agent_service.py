@@ -9,7 +9,7 @@ from langgraph.prebuilt import create_react_agent
 from app.services.stream_processor import StreamProcessor
 from app.services.prompt import get_full_prompt
 from app.services import skill_service
-from app.tools.volcano_image_generation import generate_volcano_image_tool, edit_volcano_image_tool
+from app.tools.image_generation import generate_image_tool, edit_image_tool
 from app.tools.model_3d_generation import generate_3d_model_tool
 from app.tools.volcano_video_generation import generate_volcano_video_tool
 from app.tools.video_concatenation import concatenate_videos_tool
@@ -26,6 +26,21 @@ from app.services import workspace_service
 logger = logging.getLogger(__name__)
 
 
+def _has_real_env_value(key: str) -> bool:
+    value = os.getenv(key, "").strip()
+    if not value:
+        return False
+    return not value.upper().startswith("YOUR_")
+
+
+def _has_video_credentials() -> bool:
+    return (
+        _has_real_env_value("VIDEO_API_KEY")
+        or _has_real_env_value("DOUBAO_TTS_API_KEY")
+        or _has_real_env_value("IMAGE_API_KEY")
+    )
+
+
 def create_agent():
     """创建LangGraph Agent"""
     # 使用 LLM 工厂创建模型实例（默认使用火山引擎）
@@ -33,16 +48,12 @@ def create_agent():
 
     # 创建工具列表
     tools = [
-        # generate_image_tool,
-        # edit_image_tool,
-        generate_volcano_image_tool,
-        edit_volcano_image_tool,
+        generate_image_tool,
+        edit_image_tool,
         generate_3d_model_tool,
-        generate_volcano_video_tool,
-        concatenate_videos_tool,
         detect_face_tool,
         generate_virtual_anchor_tool,
-        # Qwen-TTS工具
+        # 豆包 TTS 工具
         qwen_voice_design_tool,
         qwen_voice_cloning_tool,
         # 音频混音工具
@@ -61,6 +72,13 @@ def create_agent():
         # Workspace 记忆写入工具
         write_memory,
     ]
+    if _has_video_credentials():
+        tools.extend([
+            generate_volcano_video_tool,
+            concatenate_videos_tool,
+        ])
+    else:
+        logger.warning("VIDEO_API_KEY is not configured; video generation tools are disabled.")
     logger.info(f"🛠️  注册工具: {[tool.name for tool in tools]}")
 
     # 动态生成工具列表描述

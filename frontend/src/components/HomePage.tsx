@@ -271,10 +271,10 @@ export default function HomePage({
       <header className="home__header">
         <div className="home__brand">
           <div className="home__logo">
-            <img src="/logo.png" alt="PolyStudio" className="home__logo-img" />
+            <img src="/logo.png" alt="墨辰Studio模型" className="home__logo-img" />
           </div>
           <div>
-            <div className="home__title">PolyStudio</div>
+            <div className="home__title">墨辰Studio模型</div>
             <div className="home__subtitle">创意不止于画布</div>
           </div>
         </div>

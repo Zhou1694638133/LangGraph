@@ -1352,8 +1352,10 @@ const ChatInterface = ({ initialCanvasId, theme, onToggleTheme, onSetTheme }: Ch
       'mix_audio_with_bgm': '混音输出',
       'detect_face': '人脸检测',
       'generate_virtual_anchor': '生成虚拟人',
-      'qwen_voice_design': '音色设计',
-      'qwen_voice_cloning': '声音克隆',
+      'qwen_voice_design': '豆包音色设计',
+      'qwen_voice_cloning': '豆包语音合成',
+      'doubao_voice_design': '豆包音色设计',
+      'doubao_voice_synthesis': '豆包语音合成',
       'select_background_music': '选择背景音乐',
       'read_skill_file': '读取技能文件',
       'list_skill_dir': '查看技能目录',
@@ -1715,7 +1717,7 @@ const ChatInterface = ({ initialCanvasId, theme, onToggleTheme, onSetTheme }: Ch
         <div className={`chat-panel ${chatPanelCollapsed ? 'collapsed' : ''}`}>
           <div className="chat-header">
             <div className="header-title">
-              <h1>PolyStudio</h1>
+              <h1>墨辰Studio模型</h1>
               <p>使用AI生成图像</p>
             </div>
             <button 

@@ -137,13 +137,13 @@ const TOOL_DETAILS: Record<string, ToolDetail> = {
   },
   tts: {
     fullDesc:
-      '基于阿里云百炼 CosyVoice 模型，提供音色设计与克隆功能。可以选择预置音色或上传参考音频克隆特定嗓音，输出高质量语音文件。',
+      '基于豆包 TTS 语音合成接口，使用预设 speaker 音色生成高质量语音文件。',
     whenToUse: '当用户说「朗读这段文字」「生成语音」「用某个声音念…」「做一段配音」时触发。',
     tools: [
       { name: 'text_to_speech', desc: '文字 → 语音，支持多种预置音色' },
       { name: 'clone_voice', desc: '上传参考音频克隆特定音色' },
     ],
-    tags: ['#语音合成', '#CosyVoice', '#音色克隆', '#TTS'],
+    tags: ['#语音合成', '#豆包TTS', '#speaker音色', '#TTS'],
     iconBg: 'linear-gradient(135deg,#14b8a6,#3b82f6)',
     iconChar: '音',
   },
@@ -216,7 +216,7 @@ function ToolDetailPanel({ tool }: { tool: ToolItem }) {
 
       <div className="skill-detail-panel__source">
         <span className="skill-detail-panel__source-label">来源</span>
-        <span className="skill-detail-panel__source-val">PolyStudio 内置</span>
+        <span className="skill-detail-panel__source-val">墨辰Studio模型内置</span>
       </div>
 
       <p className="skill-detail-panel__full-desc">

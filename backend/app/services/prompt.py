@@ -137,12 +137,12 @@ VIDEO_PROMPT = """
        - **必须提示用户**："请先为该角色生成一张角色图，然后再进行视频创作"
        - **不要自动生成角色图**，等待用户确认后再继续
      * 如果对话历史中已有角色图，或用户已生成角色图：
-       - **有角色的镜头**：分镜描述中包含角色、人物、主角等 → 使用 edit_volcano_image_tool，基于已有角色图进行edit，确保角色一致性
-       - **空镜/场景镜头**：分镜描述中只有场景、环境、背景，没有角色出现 → 使用 generate_volcano_image_tool 生成场景图
+       - **有角色的镜头**：分镜描述中包含角色、人物、主角等 → 使用 edit_image，基于已有角色图进行edit，确保角色一致性
+       - **空镜/场景镜头**：分镜描述中只有场景、环境、背景，没有角色出现 → 使用 generate_image 生成场景图
      * **工具选择规则**：
-       - 有角色的镜头且已有角色图 → **必须**使用 edit_volcano_image_tool，基于角色图编辑
-       - 空镜/场景镜头 → 使用 generate_volcano_image_tool 生成
-       - **禁止**：有角色的镜头不要使用 generate_volcano_image_tool 重新生成，这会导致角色不一致
+       - 有角色的镜头且已有角色图 → **必须**使用 edit_image，基于角色图编辑
+       - 空镜/场景镜头 → 使用 generate_image 生成
+       - **禁止**：有角色的镜头不要使用 generate_image 重新生成，这会导致角色不一致
    - **风格统一**：确保所有图片风格一致（相同主题、相似色调、统一尺寸）
    - **记录路径**：记录每个图片的路径，角色参考图的路径必须保存，用于后续有角色镜头的edit工具
 
@@ -258,8 +258,8 @@ AUDIO_PROMPT = """
      * 多人对话 → 为每个角色设计独特音色（如：主持人-女声、嘉宾-男声）
      * 独白 → 设计一个音色
    - **音色来源选择**：
-     a) **用户上传参考音频**：如果用户提供了参考音频文件，使用 qwen_voice_cloning 工具
-     b) **AI生成音色**：如果用户没有参考音频，使用 qwen_voice_design 工具通过文本描述生成音色
+     a) **用户上传参考音频**：如果用户提供了参考音频文件，使用 doubao_voice_synthesis 工具合成试听语音
+     b) **AI生成音色**：如果用户没有参考音频，使用 doubao_voice_design 工具通过预设 speaker 生成音色样本
    - **生成音色样本**（重要！）：
      * 为每个角色生成一小段测试音频（使用脚本的第一句话或自定义测试文本）
      * 例如：主持人音色样本："大家好，欢迎来到今天的节目"
@@ -273,7 +273,7 @@ AUDIO_PROMPT = """
 3. **批量音频合成**（用户确认音色后执行）：
    - **只有在用户确认音色OK后**，才开始批量合成
    - **工具选择（重要）**：
-     * 使用 qwen_voice_cloning 工具进行批量合成
+     * 使用 doubao_voice_synthesis 工具进行批量合成
      * 传入音色样本的 audio_url 作为 reference_audio
      * **关键**：同一角色的所有对话都使用相同的 reference_audio
    - 按照脚本顺序，为每段对话/段落生成完整音频
@@ -318,12 +318,12 @@ AUDIO_PROMPT = """
 Agent步骤：
 1. 生成脚本 → 输出完整对话脚本 → 等待用户确认
 2. 音色设计：
-   - 调用 qwen_voice_design(voice_description="女主持人", text="开场白") → 获得 audio_url_host
-   - 调用 qwen_voice_design(voice_description="男嘉宾", text="第一句话") → 获得 audio_url_guest
+   - 调用 doubao_voice_design(voice_description="女主持人", text="开场白") → 获得 audio_url_host
+   - 调用 doubao_voice_design(voice_description="男嘉宾", text="第一句话") → 获得 audio_url_guest
    - 询问："请试听音色样本，是否满意？"
 3. 用户确认："可以" → 开始批量合成：
-   - 主持人所有对话：调用 qwen_voice_cloning(reference_audio=audio_url_host, text=每句话)
-   - 嘉宾所有对话：调用 qwen_voice_cloning(reference_audio=audio_url_guest, text=每句话)
+   - 主持人所有对话：调用 doubao_voice_synthesis(reference_audio=audio_url_host, text=每句话)
+   - 嘉宾所有对话：调用 doubao_voice_synthesis(reference_audio=audio_url_guest, text=每句话)
 4. 选择BGM → 科技感背景音乐
 5. 拼接音频 → 所有对话按顺序拼接
 6. 混音输出 → 人声+BGM混合 → 完成！
